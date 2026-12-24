@@ -43,7 +43,7 @@ pre{white-space:pre-wrap;font:inherit}[hidden]{display:none!important}</style>
 <div class="two"><button onclick="go('pick')">[ SIGNALS ]</button><button onclick="go('set')">[ SETTINGS ]</button></div><p></p>
 <button class="row" onclick="go('faq')">[ FAQ ] how it works</button></div>
 <div id="faqv"><button onclick="go('home')">[ &lt; BACK ]</button><p>The bot looks for price sweeping a recent swing high or low and closing back inside. Delta is estimated from candle shape, not real buy and sell volume.</p>
-<p>Expiry is a rule of thumb: the distance to the target level divided by the usual candle size, kept between 2 and 7 minutes. It is not proven.</p></div>
+<p>Expiry uses both: the delta setup suggests how long the move to its target may take, and the AI checks 2 to 7 minutes and favors the ones it supports most. It is not proven.</p></div>
 <div id="setv"><button onclick="go('home')">[ &lt; BACK ]</button><p class="dim">// SYSTEM_SETTINGS</p><div id="opts"></div></div>
 <div id="pick"><button onclick="go('home')">[ &lt; BACK ]</button><p class="dim">// SELECT_MARKET</p><div id="tabs"></div><div id="list"></div></div>
 <div id="sig"><p><button onclick="go('pick')">[ &lt; NEW SIGNAL ]</button></p><div class="card">
@@ -135,17 +135,21 @@ def analyse(candles, memory, size):
     X = [[delta[i], sum(delta[i - 4:i + 1]) / 5, sum(delta[i - 14:i + 1]) / 15]
          for i in range(14, len(delta))]
     px = close[14:]
+    mine = [(m['x'], int(m['y']), 3) for m in memory[-200:] if len(m.get('x', [])) == 3]
 
-    # AI part: does this delta pattern usually lead higher 3 candles later?
-    rows = [(X[i], int(px[i + 3] > px[i]), 1) for i in range(len(X) - 4) if px[i + 3] != px[i]]
-    rows += [(m['x'], int(m['y']), 3) for m in memory[-200:] if len(m.get('x', [])) == 3]
-    ai_up = X[-1][1] > 0
-    if len({r[1] for r in rows}) == 2:
+    # AI part: chance price is higher n candles later, given this delta pattern
+    def chance_up(n):
+        rows = [(X[i], int(px[i + n] > px[i]), 1) for i in range(len(X) - n - 1) if px[i + n] != px[i]] + mine
+        if len({r[1] for r in rows}) < 2:
+            return 0.5
         model = LogisticRegression(C=0.5).fit([r[0] for r in rows], [r[1] for r in rows],
                                               sample_weight=[r[2] for r in rows])
-        ai_up = bool(model.predict_proba([X[-1]])[0][1] >= .5)
+        return float(model.predict_proba([X[-1]])[0][1])
 
-    # liquidity pools: the swing high and low before the last 3 candles
+    # with M5 only one candle ahead is read; the delta target sets the minutes
+    chance = {m: chance_up(m if size == 1 else 1) for m in range(2, 8)}
+
+    # LP delta part: the swing high and low before the last 3 candles
     top, bottom = max(high[-23:-3]), min(low[-23:-3])
     price, middle = close[-1], (top + bottom) / 2
     usual = max(sum(h - l for h, l in zip(high[-21:-1], low[-21:-1])) / 20, 1e-9)
@@ -165,21 +169,27 @@ def analyse(candles, memory, size):
     elif min(low[-5:]) < min(low[-23:-5]) and recent > before:
         setup, up, target = 'Bullish delta divergence (estimated)', True, middle
     else:
-        setup, up, target = 'NO SWEEP. Direction is from the AI alone', ai_up, top if ai_up else bottom
+        up = sum(chance.values()) / len(chance) >= 0.5
+        setup, target = 'NO SWEEP. Direction is from the AI alone', top if up else bottom
 
-    # expiry: how many usual candles it would take to reach the target
-    minutes = max(2, min(7, round(abs(target - price) / usual * size)))
+    # expiry from both: AI support for each time, minus a penalty for straying from the delta estimate
+    lp_minutes = max(2, min(7, round(abs(target - price) / usual * size)))
+    support = {m: p if up else 1 - p for m, p in chance.items()}
+    minutes = max(support, key=lambda m: support[m] - 0.03 * abs(m - lp_minutes))
     notes = []
     if abs(delta[-1]) >= 0.8:
         notes.append('Newest candle is strongly one-sided (estimate).')
     if delta[-1] * sum(delta[-6:-1]) < 0:
         notes.append('Delta has flipped against the last 5 candles (estimate).')
+    if support[minutes] < 0.5:
+        notes.append('WEAK: the AI does not support this direction.')
     word = lambda v: f"{'buying' if v > 0 else 'selling'} ({v * 100:+.0f})"
     text = (f"Setup: {setup}.\nSwing high {top}\nSwing low {bottom}\n"
             f"Newest candle: {word(X[-1][0])}.\n5 candles: {word(X[-1][1])}.\n"
-            f"AI lean: {'UP' if ai_up else 'DOWN'} ({'agrees' if ai_up == up else 'disagrees'}).\n"
+            f"LP delta estimate: {lp_minutes} min.\n"
+            f"AI support at {minutes} min: {support[minutes] * 100:.0f}% (model score, not a win rate).\n"
             + ''.join(n + '\n' for n in notes)
-            + f"Expiry {minutes} min: distance to target / usual candle size. A rule of thumb, not tested.")
+            + f"Expiry {minutes} min, from both. Not tested.")
     return up, minutes, X[-1], text
 
 
