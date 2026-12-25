@@ -44,7 +44,7 @@ pre{white-space:pre-wrap;font:inherit}[hidden]{display:none!important}</style>
 <button class="row" onclick="go('faq')">[ FAQ ] how it works</button></div>
 <div id="faqv"><button onclick="go('home')">[ &lt; BACK ]</button><p>The bot looks for price sweeping a recent swing high or low and closing back inside. Delta is estimated from candle shape, not real buy and sell volume.</p>
 <p>Standard mode: expiry uses both the delta target and the AI. It is not proven.</p>
-<p>Confluence mode: signals only when sweep, Bollinger Band, delta, RSI and wick all agree, so NO TRADE is common. Expiry is 2 to 5 min on M1, 10 or 15 on M5. It is not proven either.</p></div>
+<p>Confluence mode: needs a sweep plus at least 2 of Bollinger Band, delta, RSI and wick. Expiry is 2 to 5 min on M1, 10 or 15 on M5. It is not proven either.</p></div>
 <div id="setv"><button onclick="go('home')">[ &lt; BACK ]</button><p class="dim">// SYSTEM_SETTINGS</p><div id="opts"></div></div>
 <div id="pick"><button onclick="go('home')">[ &lt; BACK ]</button><p class="dim">// SELECT_MARKET</p><div id="tabs"></div><div id="list"></div></div>
 <div id="sig"><p><button onclick="go('pick')">[ &lt; NEW SIGNAL ]</button></p><div class="card">
@@ -66,7 +66,7 @@ S.set=Object.assign({size:1,vol:false,noise:false,session:false,sync:false,conf:
 const save=()=>{try{localStorage.setItem('po2',JSON.stringify(S))}catch(e){}};
 const button=(text,fn,box)=>{const b=document.createElement('button');b.textContent=text;b.onclick=()=>fn(b);box.appendChild(b);return b};
 const mine=(code,p)=>S.mem.filter(m=>m.a==code&&(m.p||60)==p);
-const NAMES={conf:'Confluence mode: sweep + delta + Bollinger + RSI + wick',vol:'Volatility guard: skip sudden spikes',noise:'Noise rejection: skip tiny, flat candles',session:'Session filter: live pairs, London and New York only',sync:'Momentum sync: recheck price after 2 seconds'};
+const NAMES={conf:'Confluence mode: sweep plus 2 more checks',vol:'Volatility guard: skip sudden spikes',noise:'Noise rejection: skip tiny, flat candles',session:'Session filter: live pairs, London and New York only',sync:'Momentum sync: recheck price after 2 seconds'};
 function opts(){const box=$('opts');box.textContent='';
  Object.keys(NAMES).forEach(k=>{const b=button((S.set[k]?'[ON]  ':'[OFF] ')+NAMES[k],()=>{S.set[k]=!S.set[k];save();opts()},box);b.className='row'+(S.set[k]?' on':'')});
  [1,5].forEach(m=>{const b=button('Candle size M'+m,()=>{S.set.size=m;save();opts()},box);b.className='row'+(S.set.size==m?' on':'')})}
@@ -196,6 +196,9 @@ def analyse(candles, memory, size):
 
 
 def confluence(candles, size):
+    # a candle that has only just opened is still flat, so skip it
+    if float(candles[-1]['high']) == float(candles[-1]['low']):
+        candles = candles[:-1]
     o, h, l, c = ([float(k[n]) for k in candles] for n in ('open', 'high', 'low', 'close'))
     delta = [((x - b) - (a - x)) / (a - b) if a > b else 0.0 for a, b, x in zip(h, l, c)]
 
@@ -224,11 +227,14 @@ def confluence(candles, size):
            'Delta turned down (estimate)': delta[-1] < 0 and rise < 0,
            'RSI back below 80': max(earlier) > 80 > now,
            'Long upper wick': any(h[i] - max(o[i], c[i]) >= 0.5 * (h[i] - l[i]) > 0 for i in last3)}
-    up = sum(call.values()) >= sum(put.values())
+    # a side with a sweep wins; otherwise the side with more checks
+    rank = lambda checks: (list(checks.values())[0], sum(checks.values()))
+    up = rank(call) >= rank(put)
     checks = call if up else put
+    swept, count = rank(checks)
     lines = '\n'.join(('YES ' if ok else 'no  ') + name for name, ok in checks.items())
-    if not all(checks.values()):
-        return None, None, (f"NO TRADE ({'CALL' if up else 'PUT'} {sum(checks.values())} of 5)\n{lines}")
+    if not (swept and count >= 3):
+        return None, None, f"NO TRADE ({'CALL' if up else 'PUT'} {count} of 5, needs sweep + 2)\n{lines}"
     ranges = [a - b for a, b in zip(h, l)]
     bodies = sum(abs(c[i] - o[i]) for i in range(n - 5, n))
     choppy = bodies < 0.3 * sum(ranges[-5:])
@@ -237,7 +243,7 @@ def confluence(candles, size):
         minutes = 5 if choppy else 2 if fast else 3
     else:
         minutes = 15 if choppy or not fast else 10
-    return up, minutes, f'CONFLUENCE MODE, all 5 agree\n{lines}\nExpiry {minutes} min. Not tested.'
+    return up, minutes, f'CONFLUENCE MODE, {count} of 5 agree\n{lines}\nExpiry {minutes} min. Not tested.'
 
 
 def blocked(candles, settings):
