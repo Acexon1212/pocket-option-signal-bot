@@ -24,7 +24,7 @@ button{font:inherit;color:#d5ecd5;background:#0f1a10;border:1px solid #1d3a22;bo
 button.on{border-color:#39ff14;color:#39ff14}#tabs{display:flex;gap:8px;margin-bottom:10px}
 #list button,.row{display:block;width:100%;text-align:left;margin-bottom:6px;font-weight:bold}
 #list button.glow{border-color:#39ff14;color:#39ff14;box-shadow:0 0 16px #39ff14}
-#load{position:sticky;top:0;z-index:5;background:#08110a;padding:10px 0}
+#load{position:sticky;top:0;z-index:5;background:#08110a;padding:10px 0}#msg{white-space:pre-wrap}
 #track{height:6px;background:#1d3a22;border-radius:3px;overflow:hidden;margin-top:8px}
 #fill{height:6px;width:0;background:#39ff14;box-shadow:0 0 10px #39ff14}
 #fill.run{animation:fill 20s cubic-bezier(.1,.7,.3,1) forwards}@keyframes fill{to{width:95%}}
@@ -43,7 +43,8 @@ pre{white-space:pre-wrap;font:inherit}[hidden]{display:none!important}</style>
 <div class="two"><button onclick="go('pick')">[ SIGNALS ]</button><button onclick="go('set')">[ SETTINGS ]</button></div><p></p>
 <button class="row" onclick="go('faq')">[ FAQ ] how it works</button></div>
 <div id="faqv"><button onclick="go('home')">[ &lt; BACK ]</button><p>The bot looks for price sweeping a recent swing high or low and closing back inside. Delta is estimated from candle shape, not real buy and sell volume.</p>
-<p>Expiry uses both: the delta setup suggests how long the move to its target may take, and the AI checks 2 to 7 minutes and favors the ones it supports most. It is not proven.</p></div>
+<p>Standard mode: expiry uses both the delta target and the AI. It is not proven.</p>
+<p>Confluence mode: signals only when sweep, Bollinger Band, delta, RSI and wick all agree, so NO TRADE is common. Expiry is 2 to 5 min on M1, 10 or 15 on M5. It is not proven either.</p></div>
 <div id="setv"><button onclick="go('home')">[ &lt; BACK ]</button><p class="dim">// SYSTEM_SETTINGS</p><div id="opts"></div></div>
 <div id="pick"><button onclick="go('home')">[ &lt; BACK ]</button><p class="dim">// SELECT_MARKET</p><div id="tabs"></div><div id="list"></div></div>
 <div id="sig"><p><button onclick="go('pick')">[ &lt; NEW SIGNAL ]</button></p><div class="card">
@@ -56,16 +57,16 @@ pre{white-space:pre-wrap;font:inherit}[hidden]{display:none!important}</style>
 <div id="done"><p><button onclick="go('home')">[ &lt; HOME ]</button></p><p><button id="status"></button></p>
 <div class="card p"><b id="title"></b><p id="detail" class="dim"></p></div>
 <button class="wide" onclick="next()">[ &gt;&gt; GET NEXT SIGNAL ]</button></div>
-<p id="tally" class="dim"></p>
+<p id="tally" class="dim"></p><p id="ctally" class="dim"></p>
 <script>
 const TABS=__TABS__,tg=window.Telegram.WebApp,$=id=>document.getElementById(id);tg.ready();tg.expand();
-let S={w:0,l:0,sig:null,res:null,mem:[],set:{}},busy=false,tab='FX OTC',view='home';
+let S={w:0,l:0,cw:0,cl:0,sig:null,res:null,mem:[],set:{}},busy=false,tab='FX OTC',view='home';
 try{Object.assign(S,JSON.parse(localStorage.getItem('po2')||'{}'))}catch(e){}
-S.set=Object.assign({size:1,vol:false,noise:false,session:false,sync:false},S.set);
+S.set=Object.assign({size:1,vol:false,noise:false,session:false,sync:false,conf:false},S.set);
 const save=()=>{try{localStorage.setItem('po2',JSON.stringify(S))}catch(e){}};
 const button=(text,fn,box)=>{const b=document.createElement('button');b.textContent=text;b.onclick=()=>fn(b);box.appendChild(b);return b};
 const mine=(code,p)=>S.mem.filter(m=>m.a==code&&(m.p||60)==p);
-const NAMES={vol:'Volatility guard: skip sudden spikes',noise:'Noise rejection: skip tiny, flat candles',session:'Session filter: live pairs, London and New York only',sync:'Momentum sync: recheck price after 2 seconds'};
+const NAMES={conf:'Confluence mode: sweep + delta + Bollinger + RSI + wick',vol:'Volatility guard: skip sudden spikes',noise:'Noise rejection: skip tiny, flat candles',session:'Session filter: live pairs, London and New York only',sync:'Momentum sync: recheck price after 2 seconds'};
 function opts(){const box=$('opts');box.textContent='';
  Object.keys(NAMES).forEach(k=>{const b=button((S.set[k]?'[ON]  ':'[OFF] ')+NAMES[k],()=>{S.set[k]=!S.set[k];save();opts()},box);b.className='row'+(S.set[k]?' on':'')});
  [1,5].forEach(m=>{const b=button('Candle size M'+m,()=>{S.set.size=m;save();opts()},box);b.className='row'+(S.set.size==m?' on':'')})}
@@ -78,9 +79,9 @@ function status(text,running){$('load').hidden=!text;$('msg').textContent=text;$
 function go(v){view=v;S.sig=null;S.res=null;status('');unglow();if(v=='set')opts();save();draw();scrollTo(0,0)}
 async function get(name,code,el){if(busy)return;busy=true;unglow();if(el)el.classList.add('glow');const p=S.set.size*60;status('Analysing '+name+'...',true);
  try{const res=await fetch('/api/webhook',{method:'POST',body:JSON.stringify({app:code,init:tg.initData,set:S.set,mem:mine(code,p)})});const d=await res.json();
-  if(d.minutes){S.res=null;S.sig={name:name,code:code,p:p,x:d.x,up:d.up,min:d.minutes,report:d.text,end:Date.now()+d.minutes*60000};save();status('');scrollTo(0,0)}else status(d.text)
+  if(d.minutes){S.res=null;S.sig={name:name,code:code,p:p,x:d.x,up:d.up,conf:d.conf,min:d.minutes,report:d.text,end:Date.now()+d.minutes*60000};save();status('');scrollTo(0,0)}else status(d.text)
  }catch(e){status('Could not reach the server. Try again.')}busy=false;draw()}
-function record(win){const s=S.sig;if(!s)return;win?S.w++:S.l++;
+function record(win){const s=S.sig;if(!s)return;win?S.w++:S.l++;if(s.conf){win?S.cw++:S.cl++}
  if(s.x){S.mem.push({a:s.code,p:s.p||60,x:s.x,y:(win==s.up)?1:0});S.mem=S.mem.slice(-200)}
  S.res={win:win,name:s.name,code:s.code};S.sig=null;view='pick';save();draw();scrollTo(0,0)}
 function next(){const r=S.res;S.res=null;view='pick';unglow();save();draw();get(r.name,r.code)}
@@ -95,7 +96,8 @@ function draw(){const s=S.sig,r=S.res,idle=!s&&!r;const left=s?Math.max(0,Math.c
  if(r){$('status').textContent='STATUS: '+(r.win?'PROFIT':'LOSS');$('status').className=r.win?'win':'lose';
   $('title').textContent=r.win?'Pattern reinforced.':'Pattern corrected.';
   $('detail').textContent='Saved for '+r.name+'. The AI part trains on it, but one result only shifts it slightly.'}
- const n=S.w+S.l;$('tally').textContent=n?'Profit '+S.w+' / Loss '+S.l+' ('+Math.round(100*S.w/n)+'%)':''}
+ const n=S.w+S.l,c=S.cw+S.cl;$('tally').textContent=n?'Profit '+S.w+' / Loss '+S.l+' ('+Math.round(100*S.w/n)+'%)':'';
+ $('ctally').textContent=c?'Confluence only: '+S.cw+' / '+S.cl+' ('+Math.round(100*S.cw/c)+'%)':''}
 list();draw();setInterval(draw,500);
 </script>'''
 
@@ -193,6 +195,51 @@ def analyse(candles, memory, size):
     return up, minutes, X[-1], text
 
 
+def confluence(candles, size):
+    o, h, l, c = ([float(k[n]) for k in candles] for n in ('open', 'high', 'low', 'close'))
+    delta = [((x - b) - (a - x)) / (a - b) if a > b else 0.0 for a, b, x in zip(h, l, c)]
+
+    def band(i, side):  # Bollinger (20, 2)
+        w = c[i - 19:i + 1]
+        mean = sum(w) / 20
+        return mean + side * 2 * (sum((v - mean) ** 2 for v in w) / 20) ** 0.5
+
+    def rsi(i):  # RSI (7)
+        d = [c[j] - c[j - 1] for j in range(i - 6, i + 1)]
+        total = sum(abs(v) for v in d)
+        return 100 * sum(v for v in d if v > 0) / total if total else 50
+
+    n = len(c)
+    last3 = range(n - 3, n)
+    now, earlier = rsi(n - 1), [rsi(i) for i in range(n - 4, n - 1)]
+    top, bottom = max(h[-23:-3]), min(l[-23:-3])
+    rise = sum(delta[-3:]) - sum(delta[-6:-3])
+    call = {'Sweep of swing low': min(l[-3:]) < bottom < c[-1],
+            'Pierced lower band': any(l[i] < band(i, -1) for i in last3),
+            'Delta turned up (estimate)': delta[-1] > 0 and rise > 0,
+            'RSI back above 20': min(earlier) < 20 < now,
+            'Long lower wick': any(min(o[i], c[i]) - l[i] >= 0.5 * (h[i] - l[i]) > 0 for i in last3)}
+    put = {'Sweep of swing high': max(h[-3:]) > top > c[-1],
+           'Pierced upper band': any(h[i] > band(i, 1) for i in last3),
+           'Delta turned down (estimate)': delta[-1] < 0 and rise < 0,
+           'RSI back below 80': max(earlier) > 80 > now,
+           'Long upper wick': any(h[i] - max(o[i], c[i]) >= 0.5 * (h[i] - l[i]) > 0 for i in last3)}
+    up = sum(call.values()) >= sum(put.values())
+    checks = call if up else put
+    lines = '\n'.join(('YES ' if ok else 'no  ') + name for name, ok in checks.items())
+    if not all(checks.values()):
+        return None, None, (f"NO TRADE ({'CALL' if up else 'PUT'} {sum(checks.values())} of 5)\n{lines}")
+    ranges = [a - b for a, b in zip(h, l)]
+    bodies = sum(abs(c[i] - o[i]) for i in range(n - 5, n))
+    choppy = bodies < 0.3 * sum(ranges[-5:])
+    fast = sum(ranges[-5:]) / 5 > sum(ranges[-20:]) / 20
+    if size == 1:
+        minutes = 5 if choppy else 2 if fast else 3
+    else:
+        minutes = 15 if choppy or not fast else 10
+    return up, minutes, f'CONFLUENCE MODE, all 5 agree\n{lines}\nExpiry {minutes} min. Not tested.'
+
+
 def blocked(candles, settings):
     spread = lambda c: float(c['high']) - float(c['low'])
     usual = sum(spread(c) for c in candles[-16:-2]) / 14
@@ -218,7 +265,14 @@ async def signal(asset, memory, settings):
     candles = await fetch()
     if len(candles) < 40:
         return {'text': f'Too little price data for this market ({len(candles)} candles). It may be closed.'}
+    conf = bool(settings.get('conf'))
     up, minutes, x, text = analyse(candles, memory, size)
+    if conf:
+        up, minutes, text = confluence(candles, size)
+        if asset.endswith('_otc'):
+            text += '\nOTC prices come from the broker; a live pair is better for this mode.'
+        if minutes is None:
+            return {'text': text}
     reason = blocked(candles, settings)
     if reason:
         return {'text': f'NO TRADE: {reason}. Try again shortly or change Settings.'}
@@ -228,7 +282,7 @@ async def signal(asset, memory, settings):
         newer = float((await fetch())[-1]['close'])
         if (up and newer < price) or (not up and newer > price):
             return {'text': 'NO TRADE: price moved against the signal during momentum sync.'}
-    return {'text': text, 'minutes': minutes, 'up': up, 'x': x}
+    return {'text': text, 'minutes': minutes, 'up': up, 'x': x, 'conf': conf}
 
 
 class handler(BaseHTTPRequestHandler):
