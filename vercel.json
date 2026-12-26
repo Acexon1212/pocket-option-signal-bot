@@ -1,1 +1,1 @@
-{"regions":["lhr1"],"functions":{"api/smart.py":{"maxDuration":60}},"routes":[{"src":"/api/webhook","dest":"/api/smart"}]}
+{"regions":["lhr1"],"functions":{"api/ui.py":{"maxDuration":60}},"routes":[{"src":"/api/webhook","dest":"/api/ui"}]}
