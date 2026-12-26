@@ -1,1 +1,1 @@
-{"regions":["lhr1"],"functions":{"api/ui.py":{"maxDuration":60}},"routes":[{"src":"/api/webhook","dest":"/api/ui"}]}
+{"regions":["lhr1"],"functions":{"api/recover.py":{"maxDuration":60}},"routes":[{"src":"/api/webhook","dest":"/api/recover"}]}
