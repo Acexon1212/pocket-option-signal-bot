@@ -5,6 +5,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import smart
 
 CSS = '''
+*{box-sizing:border-box}
+#opts .wide{display:block;margin:0 0 20px;padding:18px;border-radius:10px;font-family:monospace;letter-spacing:2px}
+#tally,#ctally{font-family:monospace;text-align:center}
 .sec{border:1px solid #1d3a22;border-radius:10px;margin-bottom:14px;background:#0a140c;overflow:hidden}
 .sec h4{margin:0;padding:12px 16px;background:#0f1a10;color:#6f9a6f;font-family:monospace;letter-spacing:3px;font-weight:normal}
 .item{padding:16px;border-top:1px solid #1d3a22;font-family:monospace}
@@ -20,7 +23,7 @@ CSS = '''
 .pass{color:#39ff14!important;border-color:#39ff14!important}.fail{color:#ff4444!important;border-color:#ff4444!important}
 .blink{animation:blink 1s ease-in-out infinite}@keyframes blink{50%{opacity:.15}}
 .meter{height:6px;background:#1d3a22;border-radius:3px;margin:12px 0;overflow:hidden}.meter i{display:block;height:6px;background:currentColor}
-.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid #1d3a22;border-radius:8px;padding:4px 8px;font-size:13px}
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.chip{border:1px solid #1d3a22;border-radius:8px;padding:6px 4px;font-size:13px;text-align:center}
 '''
 
 JS = r'''
@@ -44,6 +47,7 @@ opts=function(){const box=$('opts');box.textContent='';const secs={};
   const b=el('button','sw'+(S.set[k]?' on':''),'',top);b.onclick=()=>{S.set[k]=!S.set[k];save();opts()};el('p','',desc,i)});
  const [ti]=item('ENGINE CONFIG','Tick Resolution');el('p','','Candle size used for analysis. Only M1 signals are graded.',ti);const seg=el('div','seg','',ti);
  [1,5].forEach(m=>{const b=el('button',S.set.size==m?'on':'','M'+m,seg);b.onclick=()=>{S.set.size=m;save();opts()}});
+ if(S.set.size==5)el('p','fail','M5 is selected, so new signals are NOT graded. Tap M1 to record them.',ti);
  const d=el('button','wide','[ RESTORE DEFAULTS ]',box);
  d.onclick=()=>{S.set={size:1,min:50,vol:false,noise:false,session:false,sync:false,conf:false,smart:false};save();opts()}};
 const prevFetch=window.fetch;
